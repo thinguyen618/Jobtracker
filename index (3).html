@@ -1,0 +1,482 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JobTrackr</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
+    .status-applied { background-color: #bfdbfe; }
+    .status-interviewed { background-color: #fed7aa; }
+    .status-offer { background-color: #bbf7d0; }
+    .status-rejected { background-color: #d1d5db; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const JobTrackrApp = () => {
+      // State management
+      const [applications, setApplications] = useState([
+        { id: 1, company_name: 'TechCorp', date_applied: '2025-08-01', status: 'applied', job_title: 'Software Engineer', job_link: 'https://example.com/job1', job_description: 'Develop web applications...', salary_range: '$80,000-$100,000', desired_salary: '$90,000', job_type: 'remote', source: 'LinkedIn', notes: 'Interview scheduled', priority: 'high' },
+        { id: 2, company_name: 'DataInc', date_applied: '2025-08-02', status: 'interviewed', job_title: 'Data Scientist', job_link: 'https://example.com/job2', job_description: 'Analyze large datasets...', salary_range: '$90,000-$110,000', desired_salary: '$95,000', job_type: 'hybrid', source: 'Indeed', notes: 'Follow up with HR', priority: 'medium' },
+      ]);
+      const [newApp, setNewApp] = useState({
+        company_name: '', date_applied: '', status: 'applied', job_title: '', job_link: '', job_description: '', salary_range: '', desired_salary: '', job_type: 'remote', source: 'Indeed', notes: '', priority: 'medium'
+      });
+      const [filterStatus, setFilterStatus] = useState('all');
+      const [error, setError] = useState('');
+      const [emailConnected, setEmailConnected] = useState(false);
+      const [isModalOpen, setIsModalOpen] = useState(false);
+      const [isLoading, setIsLoading] = useState(false);
+
+      // Simulate email integration
+      const handleConnectEmail = () => {
+        setIsLoading(true);
+        setTimeout(() => {
+          setEmailConnected(true);
+          setError('');
+          const mockEmailApplications = [
+            {
+              id: applications.length + 1,
+              company_name: 'Google',
+              job_title: 'Software Engineer',
+              date_applied: '2025-08-03',
+              status: 'applied',
+              job_link: 'https://careers.google.com/jobs/123',
+              job_description: 'Fetching description for Google Software Engineer...',
+              salary_range: '$120,000-$150,000',
+              desired_salary: '$130,000',
+              job_type: 'remote',
+              source: 'LinkedIn',
+              notes: 'Awaiting response',
+              priority: 'high'
+            },
+            {
+              id: applications.length + 2,
+              company_name: 'Amazon',
+              job_title: 'Product Manager',
+              date_applied: '2025-08-04',
+              status: 'offer',
+              job_link: 'https://amazon.jobs/456',
+              job_description: 'Fetching description for Amazon Product Manager...',
+              salary_range: '$110,000-$140,000',
+              desired_salary: '$125,000',
+              job_type: 'hybrid',
+              source: 'Company Website',
+              notes: 'Received offer',
+              priority: 'medium'
+            }
+          ];
+          setApplications([...applications, ...mockEmailApplications]);
+          setTimeout(() => {
+            setApplications((apps) =>
+              apps.map((app) =>
+                mockEmailApplications.some(mockApp => mockApp.id === app.id)
+                  ? { ...app, job_description: `Job description for ${app.job_title} at ${app.company_name} (e.g., requires 3+ years experience...)` }
+                  : app
+              )
+            );
+            setIsLoading(false);
+          }, 1000);
+        }, 1000);
+      };
+
+      // Handle adding a new application
+      const handleAddApplication = (e) => {
+        e.preventDefault();
+        if (!newApp.company_name || !newApp.date_applied || !newApp.job_title) {
+          setError('Please fill in company name, job title, and date applied');
+          return;
+        }
+        setIsLoading(true);
+        setTimeout(() => {
+          const newId = applications.length ? Math.max(...applications.map(app => app.id)) + 1 : 1;
+          const newApplication = {
+            id: newId,
+            ...newApp,
+            job_description: newApp.job_link ? `Fetching description for ${newApp.job_link}...` : ''
+          };
+          setApplications([...applications, newApplication]);
+          setError('');
+          if (newApp.job_link) {
+            setTimeout(() => {
+              setApplications((apps) =>
+                apps.map((app) =>
+                  app.id === newId
+                    ? { ...app, job_description: `Job description for ${app.job_title} at ${app.company_name} (e.g., requires 3+ years experience...)` }
+                    : app
+                )
+              );
+            }, 1000);
+          }
+          setTimeout(() => {
+            alert(`Follow up on your application to ${newApp.company_name}!`);
+          }, 5000);
+          setNewApp({ company_name: '', date_applied: '', status: 'applied', job_title: '', job_link: '', job_description: '', salary_range: '', desired_salary: '', job_type: 'remote', source: 'Indeed', notes: '', priority: 'medium' });
+          setIsModalOpen(false);
+          setIsLoading(false);
+        }, 500);
+      };
+
+      // Handle updating status
+      const handleUpdateStatus = (id, newStatus) => {
+        setApplications(
+          applications.map((app) => (app.id === id ? { ...app, status: newStatus } : app))
+        );
+      };
+
+      // Handle deleting an application
+      const handleDeleteApplication = (id) => {
+        setApplications(applications.filter((app) => app.id !== id));
+      };
+
+      // Export to CSV
+      const exportToCSV = () => {
+        const headers = 'Company Name,Job Title,Date Applied,Status,Salary Range,Desired Salary,Job Type,Source,Notes,Priority,Job Link,Job Description\n';
+        const csv = headers + applications.map(app =>
+          `"${app.company_name.replace(/"/g, '""')}","${app.job_title.replace(/"/g, '""')}","${app.date_applied}","${app.status}","${app.salary_range || ''}","${app.desired_salary || ''}","${app.job_type || ''}","${app.source || ''}","${app.notes.replace(/"/g, '""') || ''}","${app.priority || ''}","${app.job_link || ''}","${app.job_description.replace(/"/g, '""') || ''}"`
+        ).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'job_applications.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+
+      // Calculate analytics
+      const analytics = {
+        total: applications.length,
+        applied: applications.filter(app => app.status === 'applied').length,
+        interviewed: applications.filter(app => app.status === 'interviewed').length,
+        offer: applications.filter(app => app.status === 'offer').length,
+        rejected: applications.filter(app => app.status === 'rejected').length,
+      };
+
+      // Filter applications
+      const filteredApplications = filterStatus === 'all'
+        ? applications
+        : applications.filter(app => app.status === filterStatus);
+
+      // Main app
+      return (
+        <div className="min-h-screen bg-gradient-to-r from-blue-100 to-teal-100 p-4">
+          <div className="max-w-7xl mx-auto">
+            <div className="flex justify-between items-center mb-6 animate-fadeIn">
+              <h1 className="text-3xl font-bold text-blue-600">JobTrackr Dashboard</h1>
+              <button
+                onClick={handleConnectEmail}
+                className={`p-3 rounded-lg text-white transition transform hover:scale-105 ${emailConnected ? 'bg-gray-400 cursor-not-allowed' : 'bg-purple-500 hover:bg-purple-600'}`}
+                disabled={emailConnected || isLoading}
+              >
+                {isLoading ? (
+                  <span className="flex items-center">
+                    <svg className="animate-spin h-5 w-5 mr-2 text-white" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="11" cy="11" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                    Connecting...
+                  </span>
+                ) : emailConnected ? 'Email Connected' : 'Connect Email'}
+              </button>
+            </div>
+
+            {/* Analytics */}
+            <div className="bg-white p-6 rounded-lg shadow-lg mb-6 animate-fadeIn">
+              <h2 className="text-xl font-semibold mb-4 text-blue-600">Application Analytics</h2>
+              <div className="grid grid-cols-2 gap-4">
+                <p className="text-gray-700">Total: <span className="font-bold">{analytics.total}</span></p>
+                <p className="text-gray-700">Applied: <span className="font-bold">{analytics.applied}</span></p>
+                <p className="text-gray-700">Interviewed: <span className="font-bold">{analytics.interviewed}</span></p>
+                <p className="text-gray-700">Offer: <span className="font-bold">{analytics.offer}</span></p>
+                <p className="text-gray-700">Rejected: <span className="font-bold">{analytics.rejected}</span></p>
+              </div>
+              <button
+                onClick={exportToCSV}
+                className="mt-4 bg-green-500 text-white p-3 rounded-lg hover:bg-green-600 transition transform hover:scale-105"
+              >
+                Export to CSV
+              </button>
+            </div>
+
+            {/* Application List */}
+            <div className="bg-white p-6 rounded-lg shadow-lg animate-fadeIn">
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-xl font-semibold text-blue-600">Your Applications</h2>
+                <button
+                  onClick={() => setIsModalOpen(true)}
+                  className="bg-blue-500 text-white p-3 rounded-lg hover:bg-blue-600 transition transform hover:scale-105"
+                >
+                  Add Application
+                </button>
+              </div>
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="mb-4 p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition w-full sm:w-auto"
+              >
+                <option value="all">All</option>
+                <option value="applied">Applied</option>
+                <option value="interviewed">Interviewed</option>
+                <option value="offer">Offer</option>
+                <option value="rejected">Rejected</option>
+              </select>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="bg-blue-100">
+                      <th className="p-3 border text-left">Company</th>
+                      <th className="p-3 border text-left">Job Title</th>
+                      <th className="p-3 border text-left">Date Applied</th>
+                      <th className="p-3 border text-left">Status</th>
+                      <th className="p-3 border text-left">Salary Range</th>
+                      <th className="p-3 border text-left">Desired Salary</th>
+                      <th className="p-3 border text-left">Job Type</th>
+                      <th className="p-3 border text-left">Source</th>
+                      <th className="p-3 border text-left">Notes</th>
+                      <th className="p-3 border text-left">Priority</th>
+                      <th className="p-3 border text-left">Job Link</th>
+                      <th className="p-3 border text-left">Description</th>
+                      <th className="p-3 border text-left">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredApplications.length === 0 ? (
+                      <tr>
+                        <td colSpan="13" className="p-3 text-center text-gray-500">No applications found.</td>
+                      </tr>
+                    ) : (
+                      filteredApplications.map((app) => (
+                        <tr key={app.id} className={`hover:bg-blue-50 transition status-${app.status}`}>
+                          <td className="p-3 border">{app.company_name}</td>
+                          <td className="p-3 border">{app.job_title}</td>
+                          <td className="p-3 border">{app.date_applied}</td>
+                          <td className="p-3 border">
+                            <select
+                              value={app.status}
+                              onChange={(e) => handleUpdateStatus(app.id, e.target.value)}
+                              className="p-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                            >
+                              <option value="applied">Applied</option>
+                              <option value="interviewed">Interviewed</option>
+                              <option value="offer">Offer</option>
+                              <option value="rejected">Rejected</option>
+                            </select>
+                          </td>
+                          <td className="p-3 border">{app.salary_range || '-'}</td>
+                          <td className="p-3 border">{app.desired_salary || '-'}</td>
+                          <td className="p-3 border">{app.job_type || '-'}</td>
+                          <td className="p-3 border">{app.source || '-'}</td>
+                          <td className="p-3 border">{app.notes ? app.notes.substring(0, 20) + '...' : '-'}</td>
+                          <td className="p-3 border">{app.priority || '-'}</td>
+                          <td className="p-3 border">
+                            {app.job_link ? (
+                              <a href={app.job_link} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+                                Link
+                              </a>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="p-3 border">{app.job_description ? app.job_description.substring(0, 50) + '...' : '-'}</td>
+                          <td className="p-3 border">
+                            <button
+                              onClick={() => handleDeleteApplication(app.id)}
+                              className="bg-red-500 text-white p-2 rounded-lg hover:bg-red-600 transition transform hover:scale-105"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Add Application Modal */}
+            {isModalOpen && (
+              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center animate-fadeIn">
+                <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-md">
+                  <h2 className="text-xl font-semibold mb-4 text-blue-600">Add Application</h2>
+                  {error && <p className="text-red-500 mb-4">{error}</p>}
+                  <div className="space-y-4">
+                    <input
+                      type="text"
+                      value={newApp.company_name}
+                      onChange={(e) => setNewApp({ ...newApp, company_name: e.target.value })}
+                      placeholder="Company Name"
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                      required
+                    />
+                    <input
+                      type="text"
+                      value={newApp.job_title}
+                      onChange={(e) => setNewApp({ ...newApp, job_title: e.target.value })}
+                      placeholder="Job Title"
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                      required
+                    />
+                    <input
+                      type="date"
+                      value={newApp.date_applied}
+                      onChange={(e) => setNewApp({ ...newApp, date_applied: e.target.value })}
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                      required
+                    />
+                    <select
+                      value={newApp.status}
+                      onChange={(e) => setNewApp({ ...newApp, status: e.target.value })}
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    >
+                      <option value="applied">Applied</option>
+                      <option value="interviewed">Interviewed</option>
+                      <option value="offer">Offer</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={newApp.salary_range}
+                      onChange={(e) => setNewApp({ ...newApp, salary_range: e.target.value })}
+                      placeholder="Salary Range (e.g., $50,000-$60,000)"
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    />
+                    <input
+                      type="text"
+                      value={newApp.desired_salary}
+                      onChange={(e) => setNewApp({ ...newApp, desired_salary: e.target.value })}
+                      placeholder="Desired Salary (e.g., $55,000)"
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    />
+                    <select
+                      value={newApp.job_type}
+                      onChange={(e) => setNewApp({ ...newApp, job_type: e.target.value })}
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    >
+                      <option value="remote">Remote</option>
+                      <option value="hybrid">Hybrid</option>
+                      <option value="onsite">Onsite</option>
+                    </select>
+                    <select
+                      value={newApp.source}
+                      onChange={(e) => setNewApp({ ...newApp, source: e.target.value })}
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    >
+                      <option value="Indeed">Indeed</option>
+                      <option value="LinkedIn">LinkedIn</option>
+                      <option value="Company Website">Company Website</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    <textarea
+                      value={newApp.notes}
+                      onChange={(e) => setNewApp({ ...newApp, notes: e.target.value })}
+                      placeholder="Notes (e.g., Interview on 8/10)"
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                      rows="3"
+                    />
+                    <select
+                      value={newApp.priority}
+                      onChange={(e) => setNewApp({ ...newApp, priority: e.target.value })}
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    >
+                      <option value="high">High</option>
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
+                    </select>
+                    <input
+                      type="url"
+                      value={newApp.job_link}
+                      onChange={(e) => setNewApp({ ...newApp, job_link: e.target.value })}
+                      placeholder="Job Link (optional)"
+                      className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition"
+                    />
+                    <div className="flex space-x-4">
+                      <button
+                        onClick={handleAddApplication}
+                        className="w-full bg-blue-500 text-white p-3 rounded-lg hover:bg-blue-600 transition transform hover:scale-105"
+                        disabled={isLoading}
+                      >
+                        {isLoading ? (
+                          <span className="flex items-center justify-center">
+                            <svg className="animate-spin h-5 w-5 mr-2 text-white" viewBox="0 0 24 24">
+                              <circle className="opacity-25" cx="11" cy="11" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                            </svg>
+                            Adding...
+                          </span>
+                        ) : (
+                          'Add'
+                        )}
+                      </button>
+                      <button
+                        onClick={() => setIsModalOpen(false)}
+                        className="w-full bg-gray-500 text-white p-3 rounded-lg hover:bg-gray-600 transition transform hover:scale-105"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    };
+
+    ReactDOM.render(<JobTrackrApp />, document.getElementById('root'));
+  </script>
+</body>
+</html>
